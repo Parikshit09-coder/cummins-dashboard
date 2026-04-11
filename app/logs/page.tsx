@@ -31,12 +31,13 @@ export default function LogsPage() {
         const res = await fetch('/api/logs');
         const json = await res.json();
         if (json.success && json.data && json.data.length > 0) {
-          // Merge with some base data to keep screen full, limit to 50
+          // Merge incoming logs with the *previously loaded* logs (prev) to accumulate them
           setLogs(prev => {
-            const merged = [...json.data, ...LOG_ENTRIES];
+            const merged = [...json.data, ...prev];
             // Remove exact duplicates by message + time
             const unique = merged.filter((v, i, a) => a.findIndex(t => (t.message === v.message && t.time === v.time)) === i);
-            return unique.slice(0, 50);
+            // Limit to 200 items so browser doesn't freeze over time
+            return unique.slice(0, 200);
           });
         }
       } catch (err) {
@@ -103,16 +104,31 @@ export default function LogsPage() {
           </div>
         </div>
         <div className="h-16 flex items-end gap-1 overflow-hidden">
-          {[8,10,12,16,14,10,12,9,11,10,13,15,8,12,10,9,16,11,10,8,11,9,10,12].map((h, i) => {
-            const isError = [3,4,16].includes(i);
-            const isWarn = [6,10,11].includes(i);
-            return (
+          {Array.from({ length: 24 }).map((_, i) => {
+             // Create 24 flowing buckets based on the most recent 200 logs limit
+             // Since index 0 is newest, bin 23 is the newest (flowing left to right)
+             const binSize = Math.max(1, Math.ceil(logs.length / 24));
+             const offset = (23 - i) * binSize;
+             const slice = logs.slice(offset, offset + binSize);
+             
+             const errors = slice.filter(l => l.level === 'ERROR').length;
+             const warns = slice.filter(l => l.level === 'WARN').length;
+             const count = slice.length;
+             
+             let bgClass = 'bg-primary/20 hover:bg-primary/40';
+             if (errors > 0 || warns > 0) {
+                if (errors >= warns) bgClass = 'bg-error/60 hover:bg-error';
+                else bgClass = 'bg-tertiary/40 hover:bg-tertiary/60';
+             }
+
+             return (
               <div
                 key={i}
-                className={`flex-1 hover:opacity-80 transition-all rounded-t-sm ${isError ? 'bg-error/60 hover:bg-error' : isWarn ? 'bg-tertiary/40 hover:bg-tertiary/60' : 'bg-primary/20 hover:bg-primary/40'}`}
-                style={{ height: `${h * 4}px` }}
+                className={`flex-1 hover:opacity-80 transition-all rounded-t-sm ${bgClass}`}
+                // Height bounded so it always shows a tiny blip even for 0.
+                style={{ height: `${count === 0 ? 2 : Math.min(64, Math.max(4, count * 8))}px` }}
               ></div>
-            );
+             );
           })}
         </div>
       </div>
